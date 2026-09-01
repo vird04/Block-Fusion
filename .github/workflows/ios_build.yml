@@ -1,0 +1,103 @@
+name: iOS Build
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    env:
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v3
+
+      - name: Cache Kotlin/Native
+        uses: actions/cache@v4
+        with:
+          path: ~/.konan
+          key: ${{ runner.os }}-konan-${{ hashFiles('**/*.gradle.kts') }}
+          restore-keys: ${{ runner.os }}-konan-
+
+      - name: Make gradlew executable
+        run: chmod +x gradlew
+
+      - name: Build iOS archive
+        working-directory: iosApp
+        run: |
+          xcodebuild \
+            -project iosApp.xcodeproj \
+            -scheme iosApp \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath "$PWD/build/DerivedData" \
+            -archivePath "$PWD/build/iosApp.xcarchive" \
+            archive \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Validate Apple signing config
+        run: |
+          if [ -z "$APPLE_TEAM_ID" ]; then
+            echo "APPLE_TEAM_ID secret is required for IPA export."
+            exit 1
+          fi
+
+      - name: Export IPA
+        working-directory: iosApp
+        run: |
+          cat > ExportOptions.plist <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+              <key>method</key>
+              <string>ad-hoc</string>
+              <key>signingStyle</key>
+              <string>automatic</string>
+              <key>teamID</key>
+              <string>$APPLE_TEAM_ID</string>
+              <key>stripSwiftSymbols</key>
+              <true/>
+              <key>thinning</key>
+              <string>&lt;none&gt;</string>
+          </dict>
+          </plist>
+          EOF
+
+          xcodebuild \
+            -exportArchive \
+            -archivePath "$PWD/build/iosApp.xcarchive" \
+            -exportPath "$PWD/build/ipa" \
+            -exportOptionsPlist "$PWD/ExportOptions.plist" \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Show exported files
+        run: ls -R iosApp/build/ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: iosApp-ipa
+          path: iosApp/build/ipa/*.ipa
+          if-no-files-found: error
+
+      - name: Upload Framework
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-framework
+          path: composeApp/build/bin/iosArm64/releaseFramework/
+          if-no-files-found: warn
