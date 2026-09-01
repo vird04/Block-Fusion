@@ -16,7 +16,7 @@ Repo: https://github.com/vird04/Block-Fusion.git
 Builds:
   - versionName: '1.0'
     versionCode: 1
-    commit: master
+    commit: bfe1cc8612a386ff46460f43abb9b99febba9d6b
     subdir: composeApp
     gradle:
       - assembleRelease
